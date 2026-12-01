@@ -55,7 +55,7 @@ Nginx runs on the VM host and proxies the public hostname to the loopback-bound 
 - API paths (`/auth`, `/admin`, `/connections`, `/filters`, `/reports`) go to `127.0.0.1:4000`.
 - All other paths go to `127.0.0.1:3000`.
 - Keep one active Nginx server block for `analytics.adpulseglobal.com`. During setup, duplicate declarations in the Certbot-managed `default` site and a separate AdPulse site caused a conflicting `server_name` warning, even though `nginx -t` also reported success.
-- For the production OAuth connection flow, do not block `/auth/google/`. Add an exact `/auth/google/callback` location to the API and turn off access logging for that exact path because its query contains a short-lived authorization code:
+- Use separate exact-match locations for the Google and Meta Ads OAuth callbacks. Each callback goes to the API and has access logging disabled because its query contains an authorization code and state.
 
 ```nginx
 location = /auth/google/callback {
@@ -66,13 +66,21 @@ location = /auth/google/callback {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
+
+location = /auth/meta-ads/callback {
+    access_log off;
+    proxy_pass http://127.0.0.1:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
 
-Keep this location inside the HTTPS `server` block and before the general API route. Validate and reload after editing:
+Keep both locations inside the HTTPS `server` block. Validate the configuration before reloading:
 
 ```bash
-sudo nginx -t
-sudo systemctl reload nginx
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ## Runtime configuration handling

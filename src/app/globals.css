@@ -126,6 +126,18 @@ input { caret-color: var(--brand); accent-color: var(--brand); }
 .settings-source-header p { margin-top: 4px; color: var(--muted); font-size: 13px; }
 .settings-source-panel .settings-source-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; max-width: none; }
 .settings-source-fields .filter-field input, .settings-source-fields .filter-field select { height: 42px; padding: 0 11px; font-size: 13px; }
+.meta-settings-form { display: grid; gap: 14px; }
+.meta-report-filters { display: grid; grid-template-columns: 150px 150px minmax(150px, 300px) auto; gap: 12px; align-items: end; margin: 16px 0; }
+.meta-report-filters button { min-height: 42px; }
+.meta-report-state { margin-top: 20px; padding: 20px 24px; }
+.meta-report-state h2 { font-size: 17px; }
+.meta-report-state p { margin: 6px 0 0; color: var(--muted); }
+.meta-report-state .source-link { margin: 12px 0 0; }
+.meta-report-trend { margin-bottom: 20px; }
+@media (max-width: 700px) {
+  .meta-report-filters.settings-source-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .meta-report-filters .filter-field:nth-child(3) { grid-column: 1 / -1; }
+}
 h1, h2, p { margin: 0; }
 h1 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.6px; text-wrap: balance; }
 .page-heading p { margin-top: 7px; color: var(--muted); font-size: 14px; }
@@ -161,6 +173,7 @@ h1 { font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.6px;
   background: radial-gradient(ellipse at 0% 100%, #b44960 0%, transparent 68%), linear-gradient(145deg, #65172c, #942944);
   color: #fff;
 }
+.meta-report-metrics .metric-lead { background: #942944; }
 .metric-title { font-size: 13px; font-weight: 600; line-height: 1.4; }
 .metric-value { margin: 6px 0; font-size: clamp(20px, 2.7vw, 32px); line-height: 1.5; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .metric-note { font-size: 12px; color: var(--muted); }
@@ -459,6 +472,8 @@ summary::-webkit-details-marker { display: none; }
   .view-all { min-height: 44px; }
   table { min-width: 900px; }
   .table-scroll { display: none; }
+  .meta-campaigns-panel .table-scroll { display: block; }
+  .meta-campaigns-panel tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
   .campaign-mobile { display: block; list-style: none; padding: 0; margin: 0; }
   .campaign-mobile li { border-top: 1px solid var(--border); padding: 18px 20px; }
   .campaign-mobile-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; font-size: 14px; }

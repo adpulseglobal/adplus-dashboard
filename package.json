@@ -7,7 +7,7 @@
     "dev:api": "node -r dotenv/config node_modules/@nestjs/cli/bin/nest.js start --watch",
     "build": "next build",
     "start": "next start",
-    "test:contracts": "node --test packages/contracts/test/dashboard-filters.test.cjs apps/api/test/google-ads-report.test.cjs apps/api/test/ga4-report.test.cjs",
+    "test:contracts": "node --test packages/contracts/test/dashboard-filters.test.cjs apps/api/test/google-ads-report.test.cjs apps/api/test/ga4-report.test.cjs apps/api/test/meta-ads-report.test.cjs apps/api/test/admin-role-authorization.test.cjs",
     "start:api": "node -r dotenv/config apps/api/dist/apps/api/src/main.js",
     "db:migrate": "node -r dotenv/config apps/api/scripts/migrate.cjs",
     "build:api": "nest build",
