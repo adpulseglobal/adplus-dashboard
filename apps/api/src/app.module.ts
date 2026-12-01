@@ -19,9 +19,11 @@ import { SessionGuard, PermissionsGuard, CsrfGuard } from "./auth/auth.guard";
 import { DatabaseService } from "./database/database.service";
 import { AdminController } from "./admin/admin.controller";
 import { AdminService } from "./admin/admin.service";
+import { MetaAdsAdminGuard, MetaAdsController } from "./meta-ads/meta-ads.controller";
+import { MetaAdsService } from "./meta-ads/meta-ads.service";
 
 @Module({
-  controllers: [ConnectionsController, FiltersController, GoogleAdsReportsController, Ga4ReportsController, GoogleOAuthController, AuthController, AdminController],
-  providers: [ConnectionsService, GoogleAuthService, GoogleAdsProvider, Ga4Provider, FilterPlanningService, GoogleAdsReportsService, Ga4ReportsService, GoogleOAuthService, GoogleOAuthAdminGuard, GoogleTokenVault, DatabaseService, AuthService, AdminService, SessionGuard, PermissionsGuard, CsrfGuard],
+  controllers: [ConnectionsController, FiltersController, GoogleAdsReportsController, Ga4ReportsController, GoogleOAuthController, AuthController, AdminController, MetaAdsController],
+  providers: [ConnectionsService, GoogleAuthService, GoogleAdsProvider, Ga4Provider, FilterPlanningService, GoogleAdsReportsService, Ga4ReportsService, GoogleOAuthService, GoogleOAuthAdminGuard, GoogleTokenVault, DatabaseService, AuthService, AdminService, SessionGuard, PermissionsGuard, CsrfGuard, MetaAdsAdminGuard, MetaAdsService],
 })
 export class AppModule {}

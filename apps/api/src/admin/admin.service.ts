@@ -60,7 +60,7 @@ export class AdminService {
     const email = typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new BadRequestException("Enter a valid email address.");
     if (typeof roleIdInput !== "string" || !isUuid(roleIdInput)) throw new BadRequestException("Choose one valid role for this user.");
-    this.ensureActorCanAssignRole(actor, roleIdInput);
+    await this.ensureActorCanAssignRole(actor, roleIdInput);
     const temporaryPassword = randomBytes(24).toString("base64url");
     const passwordHash = await hashPassword(temporaryPassword);
     try {

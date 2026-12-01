@@ -1,31 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Activity, ArrowRight, BarChart3, LayoutDashboard, LogOut, Menu, Search, Settings, X } from "lucide-react";
 import { FilterBar, type SelectedSources } from "@/components/filter-bar";
 import { AccessControlSettings } from "@/components/access-control-settings";
 import { GoogleConnectionSettings } from "@/components/google-connection-settings";
+import { MetaAdsSettings } from "@/components/meta-ads-settings";
 import { apiFetch, apiUrl, getApiError } from "@/lib/api-client";
 import { count } from "@/lib/demo-report";
-import { parseDashboardFiltersFromSearch, type DashboardFilters } from "@contracts/dashboard-filters";
+import { defaultDashboardFilters, parseDashboardFiltersFromSearch, type DashboardFilters } from "@contracts/dashboard-filters";
+import { META_ADS_PERMISSION, META_LEAD_SOURCES, META_PURCHASE_SOURCES, type MetaAdsReport } from "@contracts/meta-ads";
 
-type Section = "overview" | "google-ads" | "ga4" | "settings";
+type Section = "overview" | "google-ads" | "meta-ads" | "ga4" | "settings";
 type SourceLoadState = "idle" | "loading" | "error" | "ready";
 type SessionUser = { id: string; email: string; isSuperAdmin: boolean; mustResetPassword: boolean; permissions: string[] };
 const navItems = [
-  { label: "Overview", href: "/", icon: LayoutDashboard, key: "overview" as const },
-  { label: "Google Ads", href: "/google-ads", icon: Search, key: "google-ads" as const },
-  { label: "GA4 Analytics", href: "/ga4", icon: Activity, key: "ga4" as const },
+  { label: "Overview", href: "/", icon: LayoutDashboard, key: "overview", permissions: ["google_ads.view", "ga4.view"] },
+  { label: "Google Ads", href: "/google-ads", icon: Search, key: "google-ads", permissions: ["google_ads.view"] },
+  { label: "Meta Ads", href: "/meta-ads", icon: BarChart3, key: "meta-ads", permissions: [META_ADS_PERMISSION] },
+  { label: "GA4 Analytics", href: "/ga4", icon: Activity, key: "ga4", permissions: ["ga4.view"] },
 ];
 type AdsReport = { mode: "live" | "mock"; currency: string; period: { startDate: string; endDate: string }; totals: { spend: number; clicks: number; impressions: number; conversions: number; ctr: number; costPerConversion: number | null }; campaigns: Array<{ id: string; name: string; status: string; campaignType: string; spend: number; clicks: number; ctr: number; conversions: number }>; daily: Array<{ date?: string; spend: number }> ; devices: Array<{ device?: string; clicks: number; conversions: number; spend: number }>; campaignTypes: Array<{ campaignType?: string; spend: number; conversions: number }> };
 type Ga4Report = { mode: "live" | "mock"; period: { startDate: string; endDate: string }; totals: { sessions: number; users: number; engagedSessions: number; engagementRate: number; keyEvents: number }; daily: Array<{ date: string; sessions: number }>; channels: Array<{ name: string; sessions: number }>; sourceMediums: Array<{ name: string; sessions: number }>; landingPages: Array<{ name: string; sessions: number }>; devices: Array<{ name: string; sessions: number }>; truncated: boolean };
 type SharedGoogleHealth = { health: "connected" | "reauth_required" | "configuration_error" | "not_connected"; message: string | null };
 
 function Sidebar({ section, query, onNavigate, user, onLogout, logoutError }: { section: Section; query: string; onNavigate: () => void; user: SessionUser; onLogout: () => void; logoutError: string }) {
-  const visibleItems = navItems.filter(({ key }) => key === "overview" ? user.permissions.includes("google_ads.view") || user.permissions.includes("ga4.view") || user.isSuperAdmin : key === "google-ads" ? user.permissions.includes("google_ads.view") || user.isSuperAdmin : user.permissions.includes("ga4.view") || user.isSuperAdmin);
+  const visibleItems = navItems.filter(({ permissions }) => user.isSuperAdmin || permissions.some((permission) => user.permissions.includes(permission)));
+  const home = visibleItems[0]?.href ?? "/settings";
   return <>
-    <Link href={`/${query}`} className="brand" onClick={onNavigate}><Activity size={25} strokeWidth={2} /><span>adpulse<span className="brand-period">.</span></span></Link>
+    <Link href={`${home}${query}`} className="brand" onClick={onNavigate}><Activity size={25} strokeWidth={2} /><span>adpulse<span className="brand-period">.</span></span></Link>
     <nav className="primary-nav" aria-label="Main navigation">
       {visibleItems.map(({ label, href, icon: Icon, key }) => <Link key={key} href={`${href}${query}`} onClick={onNavigate} className={`nav-link ${section === key ? "selected" : ""}`} aria-current={section === key ? "page" : undefined}><Icon size={17} strokeWidth={1.6} /><span>{label}</span></Link>)}
     </nav>
@@ -33,7 +37,7 @@ function Sidebar({ section, query, onNavigate, user, onLogout, logoutError }: { 
   </>;
 }
 
-type SettingsTab = "sources" | "roles" | "users";
+type SettingsTab = "sources" | "meta-ads" | "roles" | "users";
 
 function SettingsWorkspace({ permissions, isSuperAdmin, allowedSources, onSelectionChange }: {
   permissions: string[];
@@ -42,9 +46,13 @@ function SettingsWorkspace({ permissions, isSuperAdmin, allowedSources, onSelect
   onSelectionChange: (selection: SelectedSources) => void;
 }) {
   const [selectedTab, setSelectedTab] = useState<SettingsTab>("sources");
+  useEffect(() => {
+    if (isSuperAdmin && new URLSearchParams(window.location.search).get("tab") === "meta-ads") setSelectedTab("meta-ads");
+  }, [isSuperAdmin]);
   const canCreateUser = isSuperAdmin || (permissions.includes("users.create") && permissions.includes("users.assign_role") && permissions.includes("roles.view"));
   const tabs: Array<{ id: SettingsTab; label: string }> = [];
   if (allowedSources.googleAds || allowedSources.ga4) tabs.push({ id: "sources", label: "Reporting sources" });
+  if (isSuperAdmin) tabs.push({ id: "meta-ads", label: "Meta Ads" });
   if (isSuperAdmin || permissions.includes("roles.view")) tabs.push({ id: "roles", label: "Role creation" });
   if (isSuperAdmin || permissions.includes("users.view") || canCreateUser) tabs.push({ id: "users", label: "User creation" });
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0]?.id;
@@ -69,6 +77,7 @@ function SettingsWorkspace({ permissions, isSuperAdmin, allowedSources, onSelect
     </div>
     <div id="settings-tab-panel" className="settings-tab-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} tabIndex={0}>
       {activeTab === "sources" && <>{isSuperAdmin && <GoogleConnectionSettings />}<FilterBar mode="settings" onSelectionChange={onSelectionChange} allowedSources={allowedSources} /></>}
+      {activeTab === "meta-ads" && <MetaAdsSettings />}
       {activeTab === "roles" && <AccessControlSettings key="roles" permissions={permissions} isSuperAdmin={isSuperAdmin} view="roles" />}
       {activeTab === "users" && <AccessControlSettings key="users" permissions={permissions} isSuperAdmin={isSuperAdmin} view="users" />}
     </div>
@@ -77,11 +86,18 @@ function SettingsWorkspace({ permissions, isSuperAdmin, allowedSources, onSelect
 
 const compactAxisFormatter = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
 
-function ReportTrend({ title, description, rows, formatValue, formatHoverValue = formatValue }: { title: string; description: string; rows: Array<{ date: string; value: number }>; formatValue: (value: number) => string; formatHoverValue?: (value: number) => string }) {
+function ReportTrend({ title, description, rows, formatValue, formatHoverValue = formatValue }: { title: string; description: string; rows: Array<{ date: string; value: number | null }>; formatValue: (value: number) => string; formatHoverValue?: (value: number) => string }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const max = niceAxisMaximum(Math.max(1, ...rows.map(({ value }) => value)));
-  const points = rows.map(({ value }, index) => `${rows.length > 1 ? index / (rows.length - 1) * 696 : 348},${160 - value / max * 152}`).join(" ");
-  const peak = rows.reduce((largest, row) => row.value > largest.value ? row : largest, { date: "", value: 0 });
+  const max = niceAxisMaximum(Math.max(1, ...rows.map(({ value }) => value ?? 0)));
+  const points = rows.flatMap(({ value }, index) => {
+    if (value === null) return [];
+    const x = rows.length > 1 ? index / (rows.length - 1) * 696 : 348;
+    const y = 160 - value / max * 152;
+    if (rows[index - 1]?.value != null) return [`L${x},${y}`];
+    return rows[index + 1]?.value != null ? [`M${x},${y}`] : [`M${x},${y}h0.01`];
+  }).join(" ");
+  const peak = rows.reduce<{ date: string; value: number }>((largest, row) =>
+    row.value !== null && row.value > largest.value ? { date: row.date, value: row.value } : largest, { date: "", value: 0 });
   const label = (date: string) => date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   const fullDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const first = label(rows[0]?.date ?? "");
@@ -90,7 +106,7 @@ function ReportTrend({ title, description, rows, formatValue, formatHoverValue =
   const selectedIndex = activeIndex === null || !rows.length ? null : Math.min(activeIndex, rows.length - 1);
   const selected = selectedIndex === null ? null : rows[selectedIndex];
   const selectedX = selectedIndex === null ? 0 : rows.length > 1 ? selectedIndex / (rows.length - 1) * 100 : 50;
-  const selectedY = selected ? (1 - selected.value / max * 0.95) * 100 : 0;
+  const selectedY = selected?.value != null ? (1 - selected.value / max * 0.95) * 100 : 0;
   const moveToPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!rows.length) return;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -103,7 +119,7 @@ function ReportTrend({ title, description, rows, formatValue, formatHoverValue =
     const next = event.key === "ArrowRight" ? Math.min(rows.length - 1, current + 1) : event.key === "ArrowLeft" ? Math.max(0, current - 1) : event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : null;
     if (next !== null) { event.preventDefault(); setActiveIndex(next); }
   };
-  return <section className="panel trend-panel report-trend"><div className="panel-header"><div><h2>{title}</h2><p>{description}</p></div><span className="panel-meta">{rows.length} days</span></div><div className="chart-wrap"><div className="chart-y-labels">{[1, 0.75, 0.5, 0.25, 0].map((ratio) => <span key={ratio}><span className="sr-only">{formatValue(max * ratio)}</span><span className="chart-axis-full" aria-hidden="true">{formatValue(max * ratio)}</span><span className="chart-axis-compact" aria-hidden="true">{compactAxisFormatter.format(max * ratio)}</span></span>)}</div><div className="chart-main" role="group" tabIndex={rows.length ? 0 : undefined} aria-label={`${title}. ${rows.length} daily values. Hover, or use left and right arrow keys to inspect dates.`} onPointerMove={moveToPointer} onPointerLeave={() => setActiveIndex(null)} onFocus={() => setActiveIndex((index) => index ?? 0)} onBlur={() => setActiveIndex(null)} onKeyDown={moveWithKeyboard}><div className="chart-grid"><i /><i /><i /><i /><i /></div><svg viewBox="0 0 696 160" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} fill="none" stroke="var(--brand)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" /></svg>{selected && <><span className="chart-cursor" style={{ left: `${selectedX}%` }} aria-hidden="true" /><span className="chart-selected-point" style={{ left: `${selectedX}%`, top: `${selectedY}%` }} aria-hidden="true" /><span className="chart-tooltip" style={{ left: `clamp(90px, ${selectedX}%, calc(100% - 90px))` }} role="status"><span>{fullDate(selected.date)}</span><strong>{formatHoverValue(selected.value)}</strong></span></>}<div className="chart-x-labels">{rows.length === 1 ? <span className="chart-label-single">{first}</span> : <><span>{first}</span>{rows.length > 2 && <span className="chart-label-middle">{middle}</span>}<span className="chart-label-last">{last}</span></>}</div></div></div><p className="chart-note">{peak.date ? `Peak day: ${label(peak.date)} · ${formatValue(peak.value)}` : "No daily values for this period."}</p></section>;
+  return <section className="panel trend-panel report-trend"><div className="panel-header"><div><h2>{title}</h2><p>{description}</p></div><span className="panel-meta">{rows.length} days</span></div><div className="chart-wrap"><div className="chart-y-labels">{[1, 0.75, 0.5, 0.25, 0].map((ratio) => <span key={ratio}><span className="sr-only">{formatValue(max * ratio)}</span><span className="chart-axis-full" aria-hidden="true">{formatValue(max * ratio)}</span><span className="chart-axis-compact" aria-hidden="true">{compactAxisFormatter.format(max * ratio)}</span></span>)}</div><div className="chart-main" role="group" tabIndex={rows.length ? 0 : undefined} aria-label={`${title}. ${rows.length} daily values. Hover, or use left and right arrow keys to inspect dates.`} onPointerMove={moveToPointer} onPointerLeave={() => setActiveIndex(null)} onFocus={() => setActiveIndex((index) => index ?? 0)} onBlur={() => setActiveIndex(null)} onKeyDown={moveWithKeyboard}><div className="chart-grid"><i /><i /><i /><i /><i /></div><svg viewBox="0 0 696 160" preserveAspectRatio="none" aria-hidden="true"><path d={points} fill="none" stroke="var(--brand)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" /></svg>{selected && <><span className="chart-cursor" style={{ left: `${selectedX}%` }} aria-hidden="true" />{selected.value !== null && <span className="chart-selected-point" style={{ left: `${selectedX}%`, top: `${selectedY}%` }} aria-hidden="true" />}<span className="chart-tooltip" style={{ left: `clamp(90px, ${selectedX}%, calc(100% - 90px))` }} role="status"><span>{fullDate(selected.date)}</span><strong>{selected.value === null ? "Unavailable" : formatHoverValue(selected.value)}</strong></span></>}<div className="chart-x-labels">{rows.length === 1 ? <span className="chart-label-single">{first}</span> : <><span>{first}</span>{rows.length > 2 && <span className="chart-label-middle">{middle}</span>}<span className="chart-label-last">{last}</span></>}</div></div></div><p className="chart-note">{peak.date ? `Peak day: ${label(peak.date)} · ${formatValue(peak.value)}` : points ? "No recorded results for this period." : "No daily values for this period."}</p></section>;
 }
 
 function niceAxisMaximum(value: number) {
@@ -217,8 +233,8 @@ function chartLabel(value: string) {
   return value.toLowerCase().split("_").map((word) => word ? word[0].toUpperCase() + word.slice(1) : word).join(" ");
 }
 
-function MetricCards({ items }: { items: Array<{ title: string; value: string; note: string; lead?: boolean }> }) {
-  return <section className="metrics-grid" aria-label="Report performance totals">
+function MetricCards({ items, className = "" }: { items: Array<{ title: string; value: string; note: string; lead?: boolean }>; className?: string }) {
+  return <section className={`metrics-grid ${className}`} aria-label="Report performance totals">
     {items.map(({ title, value, note, lead }) => (
       <article className={lead ? "metric-card metric-lead" : "metric-card"} key={title}>
         <h2 className="metric-title">{title}</h2>
@@ -227,6 +243,118 @@ function MetricCards({ items }: { items: Array<{ title: string; value: string; n
       </article>
     ))}
   </section>;
+}
+
+function MetaAdsWorkspace({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+  const [filters, setFilters] = useState(() => ({ ...defaultDashboardFilters().dateRange, campaignId: "" }));
+  const [draft, setDraft] = useState(filters);
+  const [data, setData] = useState<MetaAdsReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const abort = new AbortController();
+    void apiFetch("/reports/meta-ads/campaign-performance", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ dateRange: { startDate: filters.startDate, endDate: filters.endDate }, campaignId: filters.campaignId }),
+      signal: abort.signal,
+    }).then(async (response) => {
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(getApiError(result, "The Meta Ads report could not be loaded."));
+      if (!abort.signal.aborted) setData(result as MetaAdsReport);
+    }).catch((reason: Error) => {
+      if (!abort.signal.aborted) setError(reason.message);
+    }).finally(() => {
+      if (!abort.signal.aborted) setLoading(false);
+    });
+    return () => abort.abort();
+  }, [filters]);
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    setFilters({ ...draft });
+  }
+
+  const report = data?.state === "ready" ? data : null;
+  return <>
+    <div className="page-heading report-page-heading">
+      <div><h1>Meta Ads</h1><p>Campaign spend, link clicks and results.</p></div>
+      {report && <div className="reporting-scope" aria-label="Selected Meta ad account">
+        <div><span>Meta ad account</span><strong title={report.account.name}>{report.account.name}</strong></div>
+        <div><span>Currency</span><strong>{report.account.currency}</strong></div>
+      </div>}
+    </div>
+    {(!data || report) && <form className="meta-report-filters settings-source-fields" onSubmit={apply} aria-label="Meta Ads report filters">
+      <label className="filter-field"><span>Start date</span>
+        <input type="date" value={draft.startDate} max={draft.endDate} required onChange={(event) => setDraft({ ...draft, startDate: event.target.value })} />
+      </label>
+      <label className="filter-field"><span>End date</span>
+        <input type="date" value={draft.endDate} min={draft.startDate} max={defaultDashboardFilters().dateRange.endDate} required onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} />
+      </label>
+      <label className="filter-field"><span>Campaign</span>
+        <select value={draft.campaignId} onChange={(event) => setDraft({ ...draft, campaignId: event.target.value })}>
+          <option value="">All campaigns</option>
+          {draft.campaignId && !report?.campaignOptions.some(({ id }) => id === draft.campaignId) &&
+            <option value={draft.campaignId}>Selected campaign</option>}
+          {report?.campaignOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <button className="access-primary-button" disabled={loading}>Apply filters</button>
+    </form>}
+    {loading ? <ReportState state="loading" message="Fetching Meta Ads campaign performance." />
+      : error ? <ReportState state="error" message={error} />
+      : report ? <MetaAdsResults report={report} />
+      : <section className="panel meta-report-state" role="status">
+        <h2>{data?.state === "reauth_required" ? "Reconnect required" : "Set up Meta Ads reporting"}</h2>
+        <p>{data?.state === "reauth_required" ? "The shared Meta authorization expired or was revoked." : "A Super Admin can connect Meta and select the shared ad account in Settings."}</p>
+        {isSuperAdmin && <Link className="source-link" href="/settings?tab=meta-ads">Open Meta Ads settings <ArrowRight size={14} /></Link>}
+      </section>}
+  </>;
+}
+
+function MetaAdsResults({ report }: { report: Extract<MetaAdsReport, { state: "ready" }> }) {
+  const { purchases, costPerPurchase, leads, costPerLead, spend, linkClicks, impressions, linkCtr, costPerLinkClick } = report.totals;
+  const purchaseSource = META_PURCHASE_SOURCES[report.preferences.purchaseSource];
+  const leadSource = META_LEAD_SOURCES[report.preferences.leadSource];
+  const money = (value: number | null) => value === null ? "—" : formatCurrency(value, report.account.currency);
+  const metricCount = (value: number | null) => value === null ? "Unavailable" : count(value);
+  const percent = (value: number | null) => value === null ? "—" : `${value.toFixed(2)}%`;
+  const costNote = (label: string, value: number | null) => `${money(value)} · ${label}`;
+  const resultCards = [
+    { title: purchaseSource.label, value: metricCount(purchases), note: costNote(purchaseSource.costLabel, costPerPurchase) },
+    { title: leadSource.label, value: metricCount(leads), note: costNote(leadSource.costLabel, costPerLead) },
+  ];
+  if (report.preferences.primary === "leads") resultCards.reverse();
+  return <>
+    <MetricCards className="meta-report-metrics" items={[
+      { ...resultCards[0], lead: true }, resultCards[1],
+      { title: "Ad spend", value: spend === null ? "Unavailable" : money(spend), note: impressions === null ? "Impressions unavailable" : `${count(impressions)} impressions` },
+      { title: "Link clicks", value: metricCount(linkClicks), note: `${percent(linkCtr)} link CTR · ${money(costPerLinkClick)} per link click` },
+    ]} />
+    <div className="meta-report-trend"><ReportTrend title={`${resultCards[0].title} over time`} description={formatPeriod(report.period)}
+      rows={report.daily.map((day) => ({ date: day.date, value: day[report.preferences.primary] }))} formatValue={count} /></div>
+    <section className="panel campaigns-panel meta-campaigns-panel">
+      <div className="panel-header"><div><h2>Campaign performance</h2>
+        <p>{report.campaigns.length} {report.campaigns.length === 1 ? "campaign" : "campaigns"} · {formatPeriod(report.period)}</p>
+      </div></div>
+      {!report.campaigns.length ? <p className="meta-report-state" role="status">No campaign activity for the selected filters.</p> :
+        <div className="table-scroll" role="region" aria-label="Meta Ads campaign report" tabIndex={0}>
+          <table>
+            <thead><tr>{["Campaign", "Spend", "Impressions", "Link clicks", "Link CTR", "Cost per link click", purchaseSource.label, purchaseSource.costLabel, leadSource.label, leadSource.costLabel]
+              .map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
+            <tbody>{report.campaigns.map((row) => <tr key={row.id}>
+              <th scope="row"><span className="campaign-name">{row.name}</span></th>
+              {[money(row.spend), metricCount(row.impressions), metricCount(row.linkClicks), percent(row.linkCtr), money(row.costPerLinkClick),
+                metricCount(row.purchases), money(row.costPerPurchase), metricCount(row.leads), money(row.costPerLead)]
+                .map((value, index) => <td key={index} className="numeric">{value}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>}
+    </section>
+    <footer className="page-footer"><span>AdPulse Analytics</span><span>Live data · Meta Marketing API</span></footer>
+  </>;
 }
 
 export function DashboardPage({ section }: { section: Section }) {
@@ -246,6 +374,7 @@ export function DashboardPage({ section }: { section: Section }) {
   const [overviewGa4State, setOverviewGa4State] = useState<SourceLoadState>("idle");
   const [overviewGa4Error, setOverviewGa4Error] = useState("");
   const allowedSources = { googleAds: Boolean(sessionUser?.isSuperAdmin || sessionUser?.permissions.includes("google_ads.view")), ga4: Boolean(sessionUser?.isSuperAdmin || sessionUser?.permissions.includes("ga4.view")) };
+  const canViewMetaAds = Boolean(sessionUser?.isSuperAdmin || sessionUser?.permissions.includes(META_ADS_PERMISSION));
   useEffect(() => {
     let active = true;
     apiFetch("/auth/me").then(async (response) => {
@@ -254,6 +383,11 @@ export function DashboardPage({ section }: { section: Section }) {
       if (!active) return;
       const user = result as SessionUser;
       if (user.mustResetPassword) { window.location.replace("/reset-password"); return; }
+      if (section === "overview" && user.permissions.includes(META_ADS_PERMISSION) &&
+          !user.isSuperAdmin && !user.permissions.some((permission) => permission === "google_ads.view" || permission === "ga4.view")) {
+        window.location.replace("/meta-ads");
+        return;
+      }
       setSessionUser(user); setAuthLoading(false);
     }).catch(() => {
       if (!active) return;
@@ -261,9 +395,9 @@ export function DashboardPage({ section }: { section: Section }) {
       window.location.replace(`/login?next=${encodeURIComponent(next)}`);
     });
     return () => { active = false; };
-  }, []);
+  }, [section]);
   useEffect(() => {
-    if (!sessionUser || (!allowedSources.googleAds && !allowedSources.ga4)) return;
+    if (section === "meta-ads" || !sessionUser || (!allowedSources.googleAds && !allowedSources.ga4)) return;
     let active = true;
     const refresh = () => void apiFetch("/connections/google/status").then(async (response) => {
       const result = await response.json().catch(() => ({}));
@@ -273,7 +407,7 @@ export function DashboardPage({ section }: { section: Section }) {
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [sessionUser, allowedSources.googleAds, allowedSources.ga4]);
+  }, [section, sessionUser, allowedSources.googleAds, allowedSources.ga4]);
   useEffect(() => {
     const sync = () => setQuery(window.location.search);
     sync();
@@ -282,7 +416,7 @@ export function DashboardPage({ section }: { section: Section }) {
     return () => { window.removeEventListener("popstate", sync); window.removeEventListener("adpulse:filters-changed", sync); };
   }, []);
   useEffect(() => {
-    if (section === "overview" || section === "settings") return;
+    if (section !== "google-ads" && section !== "ga4") return;
     const parsed = parseDashboardFiltersFromSearch(query);
     if (!parsed.success) { setReportState("error"); setReportError("The report filters in the URL are invalid."); return; }
     const isAds = section === "google-ads";
@@ -367,6 +501,8 @@ export function DashboardPage({ section }: { section: Section }) {
     {menuOpen && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
     <aside id="sidebar" className={`sidebar ${menuOpen ? "is-open" : ""}`}><Sidebar section={section} query={query} user={sessionUser} onLogout={() => void handleLogout()} logoutError={logoutError} onNavigate={() => setMenuOpen(false)} /></aside>
     <main id="main-content" className="main-area" inert={menuOpen || undefined}><div className="page-content">
+      {section === "meta-ads" ? canViewMetaAds ? <MetaAdsWorkspace isSuperAdmin={sessionUser.isSuperAdmin} /> :
+        <><div className="page-heading"><h1>Meta Ads</h1></div><ReportState state="error" message="Your role does not have permission to view Meta Ads reports." /></> : <>
       <div className={`page-heading ${section === "settings" ? "settings-page-heading" : "report-page-heading"}`}><div><h1>{pageTitle}</h1>{section === "google-ads" ? <p>Campaign spend, clicks and conversions.</p> : section === "overview" ? <p>Your campaign spend and website traffic, together.</p> : section === "settings" ? <p>Choose reporting sources and manage access.</p> : null}</div><div className="page-heading-actions"><div className="reporting-scope" aria-label="Selected reporting sources"><div><span>Google Ads account</span><strong title={selectedSources.account}>{selectedSources.account}</strong></div><div><span>GA4 property</span><strong title={selectedSources.property}>{selectedSources.property}</strong></div></div>{section === "settings" ? null : <FilterBar mode="report" campaignSource={section === "ga4" ? "ga4" : "google-ads"} showGa4AdsScope={section === "ga4" || section === "overview"} appliedPeriod={appliedPeriod} onSelectionChange={setSelectedSources} allowedSources={allowedSources} />}</div></div>
       {googleHealth?.health === "reauth_required" && <div className="google-health-notice" role="alert"><strong>Google connection needs attention</strong><span>{googleHealth.message || "Google authorization expired or was revoked. Contact your Super Admin to reconnect Google in Settings."}</span>{section !== "settings" && <Link href={`/settings${query}`}>Open Settings</Link>}</div>}
       {googleHealth?.health === "configuration_error" && <div className="google-health-notice is-error" role="alert"><strong>Google connection configuration issue</strong><span>{googleHealth.message || "The Super Admin needs to check the Google OAuth client settings."}</span></div>}
@@ -410,6 +546,7 @@ export function DashboardPage({ section }: { section: Section }) {
         <div className="content-grid report-content-grid"><BarChart title="Source / medium" valueLabel="Sessions" categoryLabel="source / medium" rows={ga4Report.sourceMediums.map((row) => ({ name: row.name, value: row.sessions }))} /><LandingPagesTable rows={ga4Report.landingPages} /></div><DeviceColumns rows={ga4Report.devices} />
       </> : null}
       <footer className="page-footer"><span>AdPulse Analytics</span><span>{adsReport?.mode === "live" || ga4Report?.mode === "live" ? "Live data · Google APIs" : "Sample data · Mock report"}</span></footer>
+      </>}
       </>}
     </div></main>
   </div>;
