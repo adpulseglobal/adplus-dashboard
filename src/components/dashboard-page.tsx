@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Activity, ArrowRight, BarChart3, LayoutDashboard, LogOut, Menu, Search, Settings, X } from "lucide-react";
 import { FilterBar, type SelectedSources } from "@/components/filter-bar";
 import { AccessControlSettings } from "@/components/access-control-settings";
@@ -86,27 +86,48 @@ function SettingsWorkspace({ permissions, isSuperAdmin, allowedSources, onSelect
 
 const compactAxisFormatter = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
 
-function ReportTrend({ title, description, rows, formatValue, formatHoverValue = formatValue }: { title: string; description: string; rows: Array<{ date: string; value: number | null }>; formatValue: (value: number) => string; formatHoverValue?: (value: number) => string }) {
+function ReportTrend({ title, description, rows, formatValue, formatHoverValue = formatValue, notice }: {
+  title: string;
+  description: string;
+  rows: Array<{ date: string; value: number | null }>;
+  formatValue: (value: number) => string;
+  formatHoverValue?: (value: number) => string;
+  notice?: string;
+}) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const noteId = useId();
   const max = niceAxisMaximum(Math.max(1, ...rows.map(({ value }) => value ?? 0)));
-  const points = rows.flatMap(({ value }, index) => {
-    if (value === null) return [];
-    const x = rows.length > 1 ? index / (rows.length - 1) * 696 : 348;
-    const y = 160 - value / max * 152;
-    if (rows[index - 1]?.value != null) return [`L${x},${y}`];
-    return rows[index + 1]?.value != null ? [`M${x},${y}`] : [`M${x},${y}h0.01`];
+  const positionForIndex = (index: number) => rows.length > 1 ? index / (rows.length - 1) * 100 : 50;
+  const plotted = rows.map(({ date, value }, index) => value === null ? null : {
+    date,
+    x: positionForIndex(index),
+    y: (1 - value / max * 0.95) * 100,
+  });
+  const points = plotted.flatMap((point, index) => {
+    if (!point) return [];
+    const coordinates = `${point.x / 100 * 696},${point.y / 100 * 160}`;
+    if (plotted[index - 1]) return [`L${coordinates}`];
+    return plotted[index + 1] ? [`M${coordinates}`] : [];
   }).join(" ");
+  const isolatedPoints = plotted.filter((point, index) => point !== null && !plotted[index - 1] && !plotted[index + 1]);
+  const reportedCount = plotted.filter(Boolean).length;
+  const daysLabel = `${rows.length} ${rows.length === 1 ? "day" : "days"}`;
+  const reportedLabel = `${reportedCount} ${reportedCount === 1 ? "day" : "days"} with reported values`;
   const peak = rows.reduce<{ date: string; value: number }>((largest, row) =>
     row.value !== null && row.value > largest.value ? { date: row.date, value: row.value } : largest, { date: "", value: 0 });
   const label = (date: string) => date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   const fullDate = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const first = label(rows[0]?.date ?? "");
-  const middle = label(rows[Math.floor((rows.length - 1) / 2)]?.date ?? "");
+  const middleIndex = Math.floor((rows.length - 1) / 2);
+  const middle = label(rows[middleIndex]?.date ?? "");
   const last = label(rows[rows.length - 1]?.date ?? "");
   const selectedIndex = activeIndex === null || !rows.length ? null : Math.min(activeIndex, rows.length - 1);
   const selected = selectedIndex === null ? null : rows[selectedIndex];
-  const selectedX = selectedIndex === null ? 0 : rows.length > 1 ? selectedIndex / (rows.length - 1) * 100 : 50;
+  const selectedX = selectedIndex === null ? 0 : positionForIndex(selectedIndex);
   const selectedY = selected?.value != null ? (1 - selected.value / max * 0.95) * 100 : 0;
+  const summary = peak.date
+    ? `Peak day: ${label(peak.date)} · ${formatValue(peak.value)}`
+    : notice ?? (reportedCount ? "No recorded results for this period." : "No daily values for this period.");
   const moveToPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!rows.length) return;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -119,7 +140,56 @@ function ReportTrend({ title, description, rows, formatValue, formatHoverValue =
     const next = event.key === "ArrowRight" ? Math.min(rows.length - 1, current + 1) : event.key === "ArrowLeft" ? Math.max(0, current - 1) : event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : null;
     if (next !== null) { event.preventDefault(); setActiveIndex(next); }
   };
-  return <section className="panel trend-panel report-trend"><div className="panel-header"><div><h2>{title}</h2><p>{description}</p></div><span className="panel-meta">{rows.length} days</span></div><div className="chart-wrap"><div className="chart-y-labels">{[1, 0.75, 0.5, 0.25, 0].map((ratio) => <span key={ratio}><span className="sr-only">{formatValue(max * ratio)}</span><span className="chart-axis-full" aria-hidden="true">{formatValue(max * ratio)}</span><span className="chart-axis-compact" aria-hidden="true">{compactAxisFormatter.format(max * ratio)}</span></span>)}</div><div className="chart-main" role="group" tabIndex={rows.length ? 0 : undefined} aria-label={`${title}. ${rows.length} daily values. Hover, or use left and right arrow keys to inspect dates.`} onPointerMove={moveToPointer} onPointerLeave={() => setActiveIndex(null)} onFocus={() => setActiveIndex((index) => index ?? 0)} onBlur={() => setActiveIndex(null)} onKeyDown={moveWithKeyboard}><div className="chart-grid"><i /><i /><i /><i /><i /></div><svg viewBox="0 0 696 160" preserveAspectRatio="none" aria-hidden="true"><path d={points} fill="none" stroke="var(--brand)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" /></svg>{selected && <><span className="chart-cursor" style={{ left: `${selectedX}%` }} aria-hidden="true" />{selected.value !== null && <span className="chart-selected-point" style={{ left: `${selectedX}%`, top: `${selectedY}%` }} aria-hidden="true" />}<span className="chart-tooltip" style={{ left: `clamp(90px, ${selectedX}%, calc(100% - 90px))` }} role="status"><span>{fullDate(selected.date)}</span><strong>{selected.value === null ? "Unavailable" : formatHoverValue(selected.value)}</strong></span></>}<div className="chart-x-labels">{rows.length === 1 ? <span className="chart-label-single">{first}</span> : <><span>{first}</span>{rows.length > 2 && <span className="chart-label-middle">{middle}</span>}<span className="chart-label-last">{last}</span></>}</div></div></div><p className="chart-note">{peak.date ? `Peak day: ${label(peak.date)} · ${formatValue(peak.value)}` : points ? "No recorded results for this period." : "No daily values for this period."}</p></section>;
+  return <section className="panel trend-panel report-trend">
+    <div className="panel-header">
+      <div><h2>{title}</h2><p>{description}</p></div>
+      <span className="panel-meta">{daysLabel}</span>
+    </div>
+    <div className="chart-wrap">
+      <div className="chart-y-labels">
+        {[1, 0.75, 0.5, 0.25, 0].map((ratio) => <span key={ratio}>
+          <span className="sr-only">{formatValue(max * ratio)}</span>
+          <span className="chart-axis-full" aria-hidden="true">{formatValue(max * ratio)}</span>
+          <span className="chart-axis-compact" aria-hidden="true">{compactAxisFormatter.format(max * ratio)}</span>
+        </span>)}
+      </div>
+      <div
+        className="chart-main"
+        role="group"
+        tabIndex={rows.length ? 0 : undefined}
+        aria-label={`${title}. ${daysLabel} in the chart. ${reportedLabel}.${rows.length ? " Hover, or use left and right arrow keys to inspect dates." : ""}`}
+        aria-describedby={noteId}
+        onPointerMove={moveToPointer}
+        onPointerLeave={() => setActiveIndex(null)}
+        onFocus={() => setActiveIndex((index) => index ?? 0)}
+        onBlur={() => setActiveIndex(null)}
+        onKeyDown={moveWithKeyboard}
+      >
+        <div className="chart-grid"><i /><i /><i /><i /><i /></div>
+        <svg viewBox="0 0 696 160" preserveAspectRatio="none" aria-hidden="true">
+          <path d={points} fill="none" stroke="var(--brand)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+        {isolatedPoints.map((point) => point && <span key={point.date} className="chart-isolated-point"
+          style={{ left: `${point.x}%`, top: `${point.y}%` }} aria-hidden="true" />)}
+        {selected && <>
+          <span className="chart-cursor" style={{ left: `${selectedX}%` }} aria-hidden="true" />
+          {selected.value !== null && <span className="chart-selected-point" style={{ left: `${selectedX}%`, top: `${selectedY}%` }} aria-hidden="true" />}
+          <span className="chart-tooltip" style={{ left: `clamp(90px, ${selectedX}%, calc(100% - 90px))` }} role="status">
+            <span>{fullDate(selected.date)}</span>
+            <strong>{selected.value === null ? "Unavailable" : formatHoverValue(selected.value)}</strong>
+          </span>
+        </>}
+        {rows.length > 0 && <div className="chart-x-labels">
+          {rows.length === 1 ? <span className="chart-label-single">{first}</span> : <>
+            <span>{first}</span>
+            {rows.length > 2 && <span className="chart-label-middle" style={{ left: `${positionForIndex(middleIndex)}%` }}>{middle}</span>}
+            <span className="chart-label-last">{last}</span>
+          </>}
+        </div>}
+      </div>
+    </div>
+    <p className="chart-note" id={noteId}>{summary}{peak.date && notice && ` ${notice}`}</p>
+  </section>;
 }
 
 function niceAxisMaximum(value: number) {
@@ -316,6 +386,17 @@ function MetaAdsWorkspace({ isSuperAdmin }: { isSuperAdmin: boolean }) {
 
 function MetaAdsResults({ report }: { report: Extract<MetaAdsReport, { state: "ready" }> }) {
   const { purchases, costPerPurchase, leads, costPerLead, spend, linkClicks, impressions, linkCtr, costPerLinkClick } = report.totals;
+  const primaryTotal = report.totals[report.preferences.primary];
+  const trendRows = report.daily.map((day) => ({ date: day.date, value: day[report.preferences.primary] }));
+  const datedTotal = trendRows.reduce<number | null>(
+    (total, { value }) => value === null ? total : (total ?? 0) + value, null,
+  );
+  let trendNotice: string | undefined;
+  if (primaryTotal !== null && datedTotal === null && primaryTotal > 0) {
+    trendNotice = `Meta reported ${count(primaryTotal)} for this period. The daily breakdown is unavailable.`;
+  } else if (primaryTotal !== null && datedTotal !== null && count(datedTotal) !== count(primaryTotal)) {
+    trendNotice = `The daily counts shown add up to ${count(datedTotal)}. Meta reports ${count(primaryTotal)} for the period.`;
+  }
   const purchaseSource = META_PURCHASE_SOURCES[report.preferences.purchaseSource];
   const leadSource = META_LEAD_SOURCES[report.preferences.leadSource];
   const money = (value: number | null) => value === null ? "—" : formatCurrency(value, report.account.currency);
@@ -334,7 +415,7 @@ function MetaAdsResults({ report }: { report: Extract<MetaAdsReport, { state: "r
       { title: "Link clicks", value: metricCount(linkClicks), note: `${percent(linkCtr)} link CTR · ${money(costPerLinkClick)} per link click` },
     ]} />
     <div className="meta-report-trend"><ReportTrend title={`${resultCards[0].title} over time`} description={formatPeriod(report.period)}
-      rows={report.daily.map((day) => ({ date: day.date, value: day[report.preferences.primary] }))} formatValue={count} /></div>
+      rows={trendRows} formatValue={count} notice={trendNotice} /></div>
     <section className="panel campaigns-panel meta-campaigns-panel">
       <div className="panel-header"><div><h2>Campaign performance</h2>
         <p>{report.campaigns.length} {report.campaigns.length === 1 ? "campaign" : "campaigns"} · {formatPeriod(report.period)}</p>
