@@ -1,5 +1,5 @@
 import type { DateRange } from "../../../../packages/contracts/src/dashboard-filters";
-import type { MetaAdsMetrics, MetaAdsPreferences } from "../../../../packages/contracts/src/meta-ads";
+import type { MetaAdsAdFollows, MetaAdsMetrics, MetaAdsPreferences } from "../../../../packages/contracts/src/meta-ads";
 
 export interface MetaInsightsRow {
   campaign_id?: string;
@@ -9,6 +9,14 @@ export interface MetaInsightsRow {
   impressions?: string;
   inline_link_clicks?: string;
   actions?: Array<{ action_type: string; value?: string }>;
+}
+
+export interface MetaAdFollowsInsightsRow {
+  ad_id?: string;
+  ad_name?: string;
+  campaign_id?: string;
+  campaign_name?: string;
+  instagram_profile_follow?: string;
 }
 
 const purchaseAction = {
@@ -30,6 +38,17 @@ function nonnegative(value: unknown): number | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+export function getMetaAdFollows(rows: MetaAdFollowsInsightsRow[]): MetaAdsAdFollows[] {
+  return rows.flatMap((row) => row.ad_id ? [{
+    id: row.ad_id,
+    name: row.ad_name || row.ad_id,
+    campaignName: row.campaign_name || null,
+    instagramFollows: nonnegative(row.instagram_profile_follow),
+  }] : []).sort((a, b) =>
+    (b.instagramFollows ?? -1) - (a.instagramFollows ?? -1) || a.name.localeCompare(b.name),
+  );
 }
 
 function actionCount(actions: MetaInsightsRow["actions"], actionType: string): number | null {

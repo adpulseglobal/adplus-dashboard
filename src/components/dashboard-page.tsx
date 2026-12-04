@@ -10,7 +10,7 @@ import { MetaAdsSettings } from "@/components/meta-ads-settings";
 import { apiFetch, apiUrl, getApiError } from "@/lib/api-client";
 import { count } from "@/lib/demo-report";
 import { defaultDashboardFilters, parseDashboardFiltersFromSearch, type DashboardFilters } from "@contracts/dashboard-filters";
-import { META_ADS_PERMISSION, META_LEAD_SOURCES, META_PURCHASE_SOURCES, type MetaAdsReport } from "@contracts/meta-ads";
+import { META_ADS_PERMISSION, META_LEAD_SOURCES, META_PURCHASE_SOURCES, type MetaAdsAdFollows, type MetaAdsReport } from "@contracts/meta-ads";
 
 type Section = "overview" | "google-ads" | "meta-ads" | "ga4" | "settings";
 type SourceLoadState = "idle" | "loading" | "error" | "ready";
@@ -375,7 +375,7 @@ function MetaAdsWorkspace({ isSuperAdmin }: { isSuperAdmin: boolean }) {
     </form>}
     {loading ? <ReportState state="loading" message="Fetching Meta Ads campaign performance." />
       : error ? <ReportState state="error" message={error} />
-      : report ? <MetaAdsResults report={report} />
+      : report ? <MetaAdsResults report={report} campaignId={filters.campaignId} />
       : <section className="panel meta-report-state" role="status">
         <h2>{data?.state === "reauth_required" ? "Reconnect required" : "Set up Meta Ads reporting"}</h2>
         <p>{data?.state === "reauth_required" ? "The shared Meta authorization expired or was revoked." : "A Super Admin can connect Meta and select the shared ad account in Settings."}</p>
@@ -384,7 +384,7 @@ function MetaAdsWorkspace({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   </>;
 }
 
-function MetaAdsResults({ report }: { report: Extract<MetaAdsReport, { state: "ready" }> }) {
+function MetaAdsResults({ report, campaignId }: { report: Extract<MetaAdsReport, { state: "ready" }>; campaignId: string }) {
   const { purchases, costPerPurchase, leads, costPerLead, spend, linkClicks, impressions, linkCtr, costPerLinkClick } = report.totals;
   const primaryTotal = report.totals[report.preferences.primary];
   const trendRows = report.daily.map((day) => ({ date: day.date, value: day[report.preferences.primary] }));
@@ -434,8 +434,77 @@ function MetaAdsResults({ report }: { report: Extract<MetaAdsReport, { state: "r
           </table>
         </div>}
     </section>
+    <MetaAdFollowsPanel accountId={report.account.id} campaignId={campaignId} period={report.period} />
     <footer className="page-footer"><span>AdPulse Analytics</span><span>Live data · Meta Marketing API</span></footer>
   </>;
+}
+
+function MetaAdFollowsPanel({ accountId, campaignId, period }: {
+  accountId: string;
+  campaignId: string;
+  period: { startDate: string; endDate: string };
+}) {
+  const [result, setResult] = useState<{ rows: MetaAdsAdFollows[] } | { error: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const { startDate, endDate } = period;
+  useEffect(() => {
+    const abort = new AbortController();
+    setResult(null);
+    void apiFetch("/reports/meta-ads/instagram-follows", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accountId, campaignId, dateRange: { startDate, endDate } }),
+      signal: abort.signal,
+    }).then(async (response) => {
+      const body = await response.json().catch(() => null);
+      if (abort.signal.aborted) return;
+      setResult(response.ok && Array.isArray(body)
+        ? { rows: body as MetaAdsAdFollows[] }
+        : { error: getApiError(body, "Instagram follows could not be loaded.") });
+    }).catch(() => {
+      if (!abort.signal.aborted) setResult({ error: "Instagram follows could not be loaded." });
+    });
+    return () => abort.abort();
+  }, [accountId, campaignId, startDate, endDate, attempt]);
+
+  const adLabel = (ad: MetaAdsAdFollows) => JSON.stringify([ad.name, ad.campaignName]);
+  const labelCounts = new Map<string, number>();
+  if (result && "rows" in result) {
+    for (const ad of result.rows) {
+      const label = adLabel(ad);
+      labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    }
+  }
+
+  return <section className="panel campaigns-panel meta-ad-follows-panel" aria-labelledby="meta-ad-follows-title">
+    <div className="panel-header"><div>
+      <h2 id="meta-ad-follows-title">Instagram follows by ad</h2>
+      <p>{formatPeriod(period)}</p>
+    </div></div>
+    {!result ? <p className="meta-report-state" role="status">Loading Instagram follows…</p> :
+      "error" in result ? <div className="meta-report-state meta-ad-follows-error">
+        <p role="status">{result.error}</p>
+        <button type="button" className="access-secondary-button" onClick={() => setAttempt((current) => current + 1)}>
+          Retry
+        </button>
+      </div> :
+      !result.rows.length ? <p className="meta-report-state" role="status">No ads reported for the selected filters.</p> :
+      <div className="table-scroll">
+        <table aria-labelledby="meta-ad-follows-title">
+          <thead><tr><th scope="col">Ad</th><th scope="col">Instagram follows</th></tr></thead>
+          <tbody>{result.rows.map((ad) => <tr key={ad.id}>
+            <th scope="row">
+              {ad.name}
+              {ad.campaignName && <small>{ad.campaignName}</small>}
+              {(labelCounts.get(adLabel(ad)) ?? 0) > 1 && <small>Ad ID {ad.id}</small>}
+            </th>
+            <td className={ad.instagramFollows === null ? "meta-ad-follows-missing" : "numeric"}>
+              {ad.instagramFollows === null ? "Unavailable" : count(ad.instagramFollows)}
+            </td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+  </section>;
 }
 
 export function DashboardPage({ section }: { section: Section }) {

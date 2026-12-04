@@ -2,10 +2,13 @@ import { BadRequestException, ConflictException, Injectable, ServiceUnavailableE
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { defaultDashboardFilters, validateDashboardFilters } from "../../../../packages/contracts/src/dashboard-filters";
 import {
-  META_LEAD_SOURCES, META_PURCHASE_SOURCES, type MetaAdsAccount, type MetaAdsPreferences, type MetaAdsReport, type MetaAdsSettings,
+  META_LEAD_SOURCES, META_PURCHASE_SOURCES, type MetaAdsAccount, type MetaAdsAdFollows,
+  type MetaAdsPreferences, type MetaAdsReport, type MetaAdsSettings,
 } from "../../../../packages/contracts/src/meta-ads";
 import { DatabaseService } from "../database/database.service";
-import { buildMetaTrend, getMetaMetrics, NO_META_ACTIVITY, type MetaInsightsRow } from "./meta-ads-report";
+import {
+  buildMetaTrend, getMetaAdFollows, getMetaMetrics, NO_META_ACTIVITY, type MetaAdFollowsInsightsRow, type MetaInsightsRow,
+} from "./meta-ads-report";
 
 interface SettingsRow {
   access_token_ciphertext: Buffer | null;
@@ -139,19 +142,13 @@ export class MetaAdsService {
   }
 
   async report(input: unknown): Promise<MetaAdsReport> {
-    const value = (input ?? {}) as { dateRange?: unknown; campaignId?: unknown };
-    const validated = validateDashboardFilters({ ...defaultDashboardFilters(), dateRange: value.dateRange });
-    const campaignId = value.campaignId ?? "";
-    if (!validated.success) throw new BadRequestException(validated.issues.map(({ message }) => message));
-    if (typeof campaignId !== "string" || (campaignId && !NUMERIC_ID.test(campaignId))) throw new BadRequestException("Select a valid Meta campaign.");
+    const { campaignId, period, dateParams } = parseReportScope(input);
 
     const row = await this.readSettings();
     if (this.requiresReauth(row)) return { state: "reauth_required" };
     const account = toAccount(row);
     if (!account || !row.connection_revision) return { state: "setup_required" };
     const preferences = toPreferences(row);
-    const period = validated.data.dateRange;
-    const dateParams = { time_range: JSON.stringify({ since: period.startDate, until: period.endDate }) };
     try {
       const token = this.decrypt(row);
       const accountPath = `act_${account.id}/insights`;
@@ -186,6 +183,27 @@ export class MetaAdsService {
       await this.markReauth(row);
       return { state: "reauth_required" };
     }
+  }
+
+  async instagramFollows(input: unknown): Promise<MetaAdsAdFollows[]> {
+    const { campaignId, dateParams } = parseReportScope(input);
+    const { accountId } = (input ?? {}) as { accountId?: unknown };
+    const row = await this.readSettings();
+    const account = toAccount(row);
+    if (!account || accountId !== account.id) {
+      throw new ConflictException("The selected Meta ad account has changed. Refresh the dashboard and try again.");
+    }
+
+    return this.withConnection(row, async (token) => {
+      const accountPath = `act_${account.id}/insights`;
+      const campaignFilter: Record<string, string> = campaignId
+        ? { filtering: JSON.stringify([{ field: "campaign.id", operator: "IN", value: [campaignId] }]) }
+        : {};
+      const rows = await this.pages<MetaAdFollowsInsightsRow>(accountPath, {
+        ...dateParams, ...campaignFilter, level: "ad", fields: "ad_id,ad_name,campaign_id,campaign_name,instagram_profile_follow",
+      }, token);
+      return getMetaAdFollows(campaignId ? rows.filter((ad) => ad.campaign_id === campaignId) : rows);
+    });
   }
 
   private async readSettings(): Promise<SettingsRow> {
@@ -298,6 +316,16 @@ export class MetaAdsService {
       throw new ServiceUnavailableException("The stored Meta authorization could not be read. Check the API encryption key.");
     }
   }
+}
+
+function parseReportScope(input: unknown) {
+  const value = (input ?? {}) as { dateRange?: unknown; campaignId?: unknown };
+  const validated = validateDashboardFilters({ ...defaultDashboardFilters(), dateRange: value.dateRange });
+  const campaignId = value.campaignId ?? "";
+  if (!validated.success) throw new BadRequestException(validated.issues.map(({ message }) => message));
+  if (typeof campaignId !== "string" || (campaignId && !NUMERIC_ID.test(campaignId))) throw new BadRequestException("Select a valid Meta campaign.");
+  const period = validated.data.dateRange;
+  return { campaignId, period, dateParams: { time_range: JSON.stringify({ since: period.startDate, until: period.endDate }) } };
 }
 
 function hashState(state: string): string {

@@ -134,6 +134,13 @@ input { caret-color: var(--brand); accent-color: var(--brand); }
 .meta-report-state p { margin: 6px 0 0; color: var(--muted); }
 .meta-report-state .source-link { margin: 12px 0 0; }
 .meta-report-trend { margin-bottom: 20px; }
+.meta-ad-follows-panel { margin-top: 20px; }
+.meta-ad-follows-panel table { min-width: 0; }
+.meta-ad-follows-panel th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.meta-ad-follows-panel th small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.meta-ad-follows-panel .meta-ad-follows-missing { text-align: right; }
+.meta-ad-follows-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.meta-ad-follows-error p { margin: 0; }
 @media (max-width: 700px) {
   .meta-report-filters.settings-source-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meta-report-filters .filter-field:nth-child(3) { grid-column: 1 / -1; }
@@ -474,7 +481,7 @@ summary::-webkit-details-marker { display: none; }
   .view-all { min-height: 44px; }
   table { min-width: 900px; }
   .table-scroll { display: none; }
-  .meta-campaigns-panel .table-scroll { display: block; }
+  .meta-campaigns-panel .table-scroll, .meta-ad-follows-panel .table-scroll { display: block; }
   .meta-campaigns-panel tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
   .campaign-mobile { display: block; list-style: none; padding: 0; margin: 0; }
   .campaign-mobile li { border-top: 1px solid var(--border); padding: 18px 20px; }

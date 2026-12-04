@@ -52,6 +52,13 @@ export interface MetaAdsMetrics {
 
 export interface MetaAdsCampaign { id: string; name: string }
 
+export interface MetaAdsAdFollows {
+  id: string;
+  name: string;
+  campaignName: string | null;
+  instagramFollows: number | null;
+}
+
 export type MetaAdsReport =
   | { state: "setup_required" | "reauth_required" }
   | {

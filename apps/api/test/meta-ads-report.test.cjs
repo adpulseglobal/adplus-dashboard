@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 }).outputText;
 const report = { exports: {} };
 new Function("exports", compiled)(report.exports);
-const { buildMetaTrend, getMetaMetrics, NO_META_ACTIVITY } = report.exports;
+const { buildMetaTrend, getMetaAdFollows, getMetaMetrics, NO_META_ACTIVITY } = report.exports;
 const preferences = { primary: "purchases", purchaseSource: "website", leadSource: "instant_form" };
 
 test("uses only the selected purchase and lead sources without combining overlapping action counts", () => {
@@ -88,5 +88,18 @@ test("keeps omitted dates unavailable and preserves explicit zeros in the daily 
     { date: "2026-10-01", purchases: null, leads: null },
     { date: "2026-10-02", purchases: 0, leads: null },
     { date: "2026-10-03", purchases: null, leads: null },
+  ]);
+});
+
+test("reports Instagram follows per ad and preserves missing counts and explicit zeros", () => {
+  assert.deepEqual(getMetaAdFollows([
+    { ad_id: "10", ad_name: "Profile visits ad", instagram_profile_visits: "90" },
+    { ad_id: "11", instagram_profile_follow: "0" },
+    { ad_id: "12", ad_name: "Product reel", campaign_name: "August launch", instagram_profile_follow: "17" },
+    { instagram_profile_follow: "42" },
+  ]), [
+    { id: "12", name: "Product reel", campaignName: "August launch", instagramFollows: 17 },
+    { id: "11", name: "11", campaignName: null, instagramFollows: 0 },
+    { id: "10", name: "Profile visits ad", campaignName: null, instagramFollows: null },
   ]);
 });

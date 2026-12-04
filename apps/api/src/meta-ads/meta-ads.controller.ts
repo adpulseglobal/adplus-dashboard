@@ -81,6 +81,11 @@ export class MetaAdsController {
   @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
   @RequirePermissions(META_ADS_PERMISSION)
   report(@Body() body: unknown) { return this.meta.report(body); }
+
+  @Post("reports/meta-ads/instagram-follows")
+  @UseGuards(SessionGuard, PermissionsGuard, CsrfGuard)
+  @RequirePermissions(META_ADS_PERMISSION)
+  instagramFollows(@Body() body: unknown) { return this.meta.instagramFollows(body); }
 }
 
 function stateCookie(state: string, maxAge: number): string {
